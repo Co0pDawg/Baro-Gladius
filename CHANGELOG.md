@@ -28,5 +28,16 @@ unmodified copy in `base/Gladius 1.0.2.sub`.
   decorative pumps are untouched.
 
 ### Changed
+- **Circuit boxes (`tools/fixes/circuit_boxes.py`):** Two groups of loose logic parts now sit in two unlocked circuit
+  boxes, each labelled with its name. The wiring works exactly as before: every part, wire and outside device keeps
+  its ID and settings, and only the wire ends that landed on a moved part now land on a box pin.
+  - *Battery charge rate* (`-216,44`, reactor room, beside the batteries): the three memory and subtract pairs that
+    set each main battery's recharge rate to 100 minus its charge %. Inputs: the three batteries' `charge_%`;
+    outputs: their `set_rate`.
+  - *Ballast control* (`-216,88`, reactor room, just above the battery box): the nine parts under the ballast tank
+    that drive the ballast pump and the three ballast duct blocks. Inputs: the nav terminal's vertical speed and the
+    ballast water detector; outputs: the pump speed and the duct blocks. The reactor room is the nearest room to
+    those parts with a spot a crew member can reach; the upper electrical deck has none clear of its junction boxes.
+  - Both boxes open from the reactor room floor beside the walkway, well inside the game's 120 px reach.
 - Added the build, checker, change-graph and test scripts under `tools/` and `tests/`. The checker also checks the
   docked Sentry Drone, which the build leaves byte for byte as it was.

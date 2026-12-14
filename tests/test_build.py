@@ -75,7 +75,7 @@ def test_line_endings_and_bom_state_kept(base_xml: str, built_xml: str) -> None:
     """The built XML keeps CRLF line endings everywhere and the base's BOM state."""
     assert built_xml.startswith("﻿") == base_xml.startswith("﻿")
     assert "\n" not in built_xml.replace("\r\n", "")
-    assert built_xml.count("\r\n") == base_xml.count("\r\n") + 11
+    assert built_xml.count("\r\n") == base_xml.count("\r\n") + 201
 
 
 def test_embedded_drone_is_byte_identical(base_xml: str, built_xml: str) -> None:
@@ -92,7 +92,7 @@ def test_embedded_drone_is_byte_identical(base_xml: str, built_xml: str) -> None
 
 
 def test_existing_ids_kept_and_new_ids_allocated(base_xml: str, built_xml: str) -> None:
-    """Every base entity keeps its ID; the one new item, the valve, gets 1424 (< 65000)."""
+    """Every base entity keeps its ID; the valve and two circuit boxes get 1424-1426."""
     base_ids = _top_level_ids(base_xml)
     built_ids = _top_level_ids(built_xml)
     assert len(base_ids) == 1422
@@ -101,6 +101,8 @@ def test_existing_ids_kept_and_new_ids_allocated(base_xml: str, built_xml: str) 
     new = {k: v for k, v in built_ids.items() if k not in base_ids}
     assert new == {
         "1424": ("Item", "valve", "-415,-160,64,32"),
+        "1425": ("Item", "circuitbox", "-216,44,32,32"),
+        "1426": ("Item", "circuitbox", "-216,88,32,32"),
     }
     assert all(int(k) < 65000 for k in new)
 
@@ -147,7 +149,7 @@ def test_check_passes_on_built_sub(
     """`check_xml` passes on the build, the embedded drone included."""
     failures, stats = check.check_xml(built_xml, prefabs=prefabs)
     assert failures == []
-    assert stats["items"] == 665
+    assert stats["items"] == 667
     assert stats["mod_items"] == 1
     assert stats["unknown_prefab_items"] == 0
     assert stats["linked_subs"] == 1

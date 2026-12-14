@@ -173,6 +173,19 @@ def _item_panel_pins(elem: ET.Element) -> dict[str, str]:
     }
 
 
+def _link_index(elem: ET.Element, pin_name: str, wire_id: int) -> str | None:
+    """Return the `i` of the `<link w="wire_id">` on an item's named pin, if any."""
+    cp = elem.find("ConnectionPanel")
+    if cp is None:
+        return None
+    for pin in cp:
+        if pin.tag in ("input", "output") and pin.get("name") == pin_name:
+            for link in pin.findall("link"):
+                if link.get("w") == str(wire_id):
+                    return link.get("i")
+    return None
+
+
 def _check_circuit_boxes(
     root: ET.Element,
     by_id: dict[str, ET.Element],
@@ -192,6 +205,16 @@ def _check_circuit_boxes(
         if cb_elem is None:
             failures.append(f"{box_label}: missing <CircuitBox> element")
             continue
+
+        # A detached box cannot be opened (`CircuitBox.cs:702-703`); a locked one
+        # can only be viewed.
+        holdable = box_elem.find("Holdable")
+        if holdable is None or holdable.get("Attached") != "True":
+            failures.append(f"{box_label}: not attached to a wall (cannot be opened)")
+        panel_elem = box_elem.find("ConnectionPanel")
+        for locked_elem in (cb_elem, panel_elem):
+            if locked_elem is not None and locked_elem.get("Locked") == "True":
+                failures.append(f"{box_label}: <{locked_elem.tag}> is locked")
 
         containers = box_elem.findall("ItemContainer")
         if len(containers) < 2:
@@ -427,6 +450,19 @@ def _check_circuit_boxes(
                             f"{box_label}: <Wire id={bw.wire_id!r}> backing wire #{bw.item_id} "
                             f"links {sorted(actual_ends)} != expected {sorted(expected_ends)}"
                         )
+                    # The game connects a backing wire From at end 0 and To at
+                    # end 1 (`CircuitBoxWire.cs:128-129`).
+                    for end_id, end_pin, want_i in (
+                        (from_item_id, bw.from_name, "0"),
+                        (to_item_id, bw.to_name, "1"),
+                    ):
+                        got_i = _link_index(by_id[str(end_id)], end_pin, bw.item_id)
+                        if got_i is not None and got_i != want_i:
+                            failures.append(
+                                f"{box_label}: <Wire id={bw.wire_id!r}> backing wire "
+                                f"#{bw.item_id} has i={got_i} on #{end_id}.{end_pin}, "
+                                f"expected {want_i}"
+                            )
 
         for wid in sorted(box.contained_wire_ids - referenced_wire_ids):
             failures.append(f"{box_label}: contained wire #{wid} has no <Wire> entry")
@@ -786,7 +822,8 @@ def main(argv: list[str] | None = None) -> int:
         f"OK {target} (entities={stats['entities']}, items={stats['items']}, "
         f"wires={stats['wires']}, spare_wires={stats['spare_wires']}, "
         f"unknown_skipped={stats['unknown_prefab_items']}, "
-        f"mod_items={stats['mod_items']}; linked_subs={stats['linked_subs']} "
+        f"mod_items={stats['mod_items']}, circuit_boxes={stats['circuit_boxes']}; "
+        f"linked_subs={stats['linked_subs']} "
         f"(entities={stats['linked_entities']}, items={stats['linked_items']}, "
         f"wires={stats['linked_wires']}))"
     )

@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
-from tools.fixes import door_sensors, gun_power, mod_requirement, pipe_valves
+from tools.fixes import (
+    circuit_boxes,
+    door_sensors,
+    gun_power,
+    mod_requirement,
+    pipe_valves,
+)
 
 ALL_FIXES = (
     ("mod_requirement", mod_requirement.fix),
     ("gun_power", gun_power.fix),
     ("door_sensors", door_sensors.fix),
     ("pipe_valves", pipe_valves.fix),
+    ("circuit_boxes", circuit_boxes.fix),
 )
 
 __all__ = [
     "ALL_FIXES",
+    "circuit_boxes",
     "door_sensors",
     "gun_power",
     "mod_requirement",

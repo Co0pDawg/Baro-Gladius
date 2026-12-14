@@ -25,6 +25,8 @@ See [CHANGELOG.md](CHANGELOG.md) for the details:
 - **Door sensors:** The seven door motion detectors ignore dead bodies.
 - **Ballast pipe valve:** A pipe valve in the ballast tank, linked both ways with the ballast pump, that closes off
   the pump.
+- **Circuit boxes:** The battery charge-rate logic and the ballast control logic now sit in two unlocked, labelled
+  circuit boxes in the reactor room, beside the batteries and within reach from the floor, wired exactly as before.
 
 ## Tools
 
