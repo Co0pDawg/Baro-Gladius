@@ -15,7 +15,26 @@ the exosuit locker in the engine room.
 
 ## Changes
 
-See [CHANGELOG.md](CHANGELOG.md).
+See [CHANGELOG.md](CHANGELOG.md) for the details:
+
+- **Exosuit mod requirement:** The sub now lists *Exosuit Platform - H&H Updated* as a required mod, since the
+  exosuit locker comes from it.
+- **Gun power:** The gun supercapacitors recharge, the relay feeding them passes up to 3100 kW, and the three main
+  batteries each output up to 2300 kW, so the engine and the guns can run at once in short bursts from stored
+  charge. Sustained supply is still capped by the reactor's 4000 kW and the batteries' 3 x 1300 kW recharge.
+- **Door sensors:** The seven door motion detectors ignore dead bodies.
+- **Ballast pipe valve:** A pipe valve in the ballast tank, linked both ways with the ballast pump, that closes off
+  the pump.
+
+## Tools
+
+`tools/` holds the Python scripts that build, check and diff the submarine (a `.sub` is gzip-compressed XML), and
+`tests/` holds their tests. `python -I tools/build.py` rebuilds `Gladius/Gladius.sub` from `base/Gladius 1.0.2.sub`;
+`python -I tools/check.py Gladius/Gladius.sub` checks it; `python -I tools/changegraph.py` lists what changed.
+
+The tools need Python 3.12 and a local Barotrauma install. Set `BAROTRAUMA_DIR` to your game folder (for example
+`<Steam library>/steamapps/common/Barotrauma`), or point `PREFABS_CACHE` at a prebuilt prefab JSON cache. The tests
+run with pytest (`python -I -m pytest tests -q`).
 
 ## Licence
 

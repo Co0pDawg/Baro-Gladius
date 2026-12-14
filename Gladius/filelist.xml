@@ -1,4 +1,4 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<contentpackage name="Gladius" modversion="1.0.2" corepackage="False" gameversion="1.0.21.0">
+<contentpackage name="Gladius" modversion="1.1.0" corepackage="False" gameversion="1.15.38.1">
   <Submarine file="%ModDir%/Gladius.sub" />
 </contentpackage>
