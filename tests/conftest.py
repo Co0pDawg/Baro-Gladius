@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import sys
 
@@ -12,6 +13,22 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from tools import build, check, subfile
+
+
+@pytest.fixture(scope="session")
+def game_dir() -> Path:
+    """Return `BAROTRAUMA_DIR`, or skip the test when it is not the game folder.
+
+    The build and every test that builds or loads prefabs need the game: the
+    fixes read structure prefabs from it, and `PREFABS_CACHE` does not hold them.
+    """
+    raw = os.environ.get("BAROTRAUMA_DIR", "").strip()
+    if not raw or not Path(raw).is_dir():
+        pytest.skip(
+            "BAROTRAUMA_DIR is not set to the game folder: the build and this test "
+            "read prefabs from the game"
+        )
+    return Path(raw)
 
 
 @pytest.fixture(scope="session")
@@ -27,6 +44,6 @@ def built_xml() -> str:
 
 
 @pytest.fixture(scope="session")
-def prefabs() -> dict[str, dict[str, object]]:
-    """Return the item prefabs scanned from `BAROTRAUMA_DIR` (or `PREFABS_CACHE`)."""
+def prefabs(game_dir: Path) -> dict[str, dict[str, object]]:
+    """Return the item prefabs scanned from `BAROTRAUMA_DIR`."""
     return check.load_prefabs()

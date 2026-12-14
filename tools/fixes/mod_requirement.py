@@ -9,7 +9,8 @@ The game reads `requiredcontentpackages` with `GetAttributeStringArray`
 (`Submarine.cs:2155`). Each name is matched against the enabled packages'
 `Name` or `AltNames` (`SubmarineInfo.cs:288`, `ContentPackage.cs:546-547`)
 as an `Identifier`, which compares case-insensitively (`Identifier.cs:87-88`).
-Vanilla subs carry `requiredcontentpackages="Vanilla"`. The campaign setup marks
+About half of the vanilla subs carry `requiredcontentpackages="Vanilla"` (11 of 23
+in game 1.15.38.1). The campaign setup marks
 a sub whose required packages are not all enabled and warns before starting with
 it (`SinglePlayerCampaignSetupUI.cs:418-424, 553-557`).
 """

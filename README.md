@@ -1,5 +1,7 @@
 # Baro-Gladius
 
+This build has passed the file checks below but has not yet been play-tested in game.
+
 **This is not my original work.** The Gladius is my modified copy of Bronze Age Pro, a Barotrauma submarine by
 [Doge the biologist](https://steamcommunity.com/profiles/76561198216900915), published in
 [Bronze Age](https://steamcommunity.com/sharedfiles/filedetails/?id=2690899170) on the Steam Workshop. All original
@@ -35,10 +37,15 @@ See [CHANGELOG.md](CHANGELOG.md) for the details:
 `python -I tools/check.py Gladius/Gladius.sub` checks it; `python -I tools/changegraph.py` lists what changed.
 
 The tools need Python 3.12 and a local Barotrauma install. Set `BAROTRAUMA_DIR` to your game folder (for example
-`<Steam library>/steamapps/common/Barotrauma`), or point `PREFABS_CACHE` at a prebuilt prefab JSON cache. The tests
-run with pytest (`python -I -m pytest tests -q`).
+`<Steam library>/steamapps/common/Barotrauma`): the build and the tests need it, because the fixes read the game's
+structure prefabs from that folder. Only `tools/check.py` can run without it, from an item prefab cache that
+`PREFABS_CACHE` points at (`python -I tools/subnet.py` writes one from the game folder); `tools/changegraph.py` needs
+neither. The tests run with pytest (`python -I -m pytest tests -q`); without `BAROTRAUMA_DIR`, the tests that build or
+read prefabs are skipped. Neither the build nor the tests need the *Exosuit Platform - H&H Updated* Workshop item: the
+checker knows the exosuit locker's package and pins, and the one test that compares the package name with the
+installed item is skipped when it isn't installed.
 
 ## Licence
 
-The MIT licence covers the scripts in `tools/` only. It doesn't cover the submarine, which stays the work of its
-original author and uses the game's art. See `CREDITS.md`.
+The MIT licence covers the scripts in `tools/` and their tests in `tests/` only. It doesn't cover the submarine,
+which stays the work of its original author and uses the game's art. See `CREDITS.md`.

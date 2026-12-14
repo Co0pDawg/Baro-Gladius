@@ -112,28 +112,27 @@ Reviewed 2026-11-18.
 
 ## Imported: barotrauma-xml.md
 
-## Barotrauma content XML
+## Barotrauma submarine build
 
-Team rules for the generated content package (`OutpostDuffelBagFix/`), from the team's Barotrauma mod playbook (overrides of vanilla items).
+Rules for building the Gladius (`Gladius/Gladius.sub`) from its base file with the scripts in `tools/`.
 
 #### Generation
-- Never hand-edit or hand-copy XML under `OutpostDuffelBagFix/`; change `tools/build.py` and regenerate it from the installed game.
-- Copy each overridden item from the current vanilla or DLC definition, and apply only the planned delta (`SpawnWithIdOnce="true"` on the ItemContainer that has `SpawnWithId`).
-- Rerun `tools/build.py` and `tests/verify.py` after every game or DLC update, and review the diff of the regenerated files before committing.
-- Override every non-variant vanilla or DLC item whose ItemContainer has `SpawnWithId` and no `SpawnWithIdOnce`, since a player can give any of them to a crew member who then moves to the outpost; list any left out in `build.EXCLUDED` with its reason.
-
-#### Paths and packages
-- In an item copied from a DLC, point `%ModDir%` at the DLC package (`%ModDir:Home & Harbor Expansion%`), because in this package it would resolve to this mod's folder.
-- Load DLC items only inside a `FileGroup` whose `Conditional` names the optional DLC dependency, so the package still loads without the DLC.
-- Keep vanilla's own asset paths unchanged, even where their case differs from the folder on disk.
+- Build the sub only with `python -I tools/build.py`, which rebuilds `Gladius/Gladius.sub` from `base/Gladius 1.0.2.sub`. Never hand-edit or hand-copy `Gladius/Gladius.sub` or the base file.
+- Make every change to the sub a module in `tools/fixes/`, listed in `ALL_FIXES`, that finds entities by identifier and rect, never by ID.
+- Leave the root `gameversion` attribute of the sub alone.
+- After a build, `python -I tools/check.py Gladius/Gladius.sub` must print `OK`.
+- Review the output of `python -I tools/changegraph.py` before committing: it must list the planned changes and nothing else.
 
 #### Python tools in this repo
-- Keep `tools/` and `tests/` standalone standard-library scripts run with `python -I -B` from the repo root. Use `pathlib`, type annotations and docstrings as the Python section says. Ruff, mypy and pytest are not set up here (no `pyproject.toml`), so the rules that need them apply once they are.
-- Make each check script print one `FAIL <reason>` line per failure and exit non-zero on any failure.
+- Run the tests with pytest (`python -I -m pytest tests -q`) with `BAROTRAUMA_DIR` set to the game folder; without it, the tests that build or read prefabs are skipped, not run.
+- Ruff is configured in `pyproject.toml` (`python -I -m ruff check .`). mypy has no configuration there yet: run it as `python -I -m mypy --explicit-package-bases tools`.
+- Make each check print one `FAIL <reason>` line per failure and exit non-zero on any failure.
 
 #### Review checklist
-- [ ] No file under `OutpostDuffelBagFix/` was edited by hand: `python -I -B tools/build.py` regenerates it byte for byte.
-- [ ] `python -I -B tests/verify.py` passes, and any new delta it allows is the planned one.
-- [ ] Every non-variant `SpawnWithId` item without `SpawnWithIdOnce` is overridden, or listed in `build.EXCLUDED` with a reason.
-- [ ] DLC items load only through the conditional `FileGroup`, with `%ModDir%` pointed at the DLC package.
-- [ ] If an external XML audit tool is available (none ships in this repo), it reports 0 broken paths and no never-seen attributes, or each one is justified.
+- [ ] `Gladius/Gladius.sub` changed only through `python -I tools/build.py`, and a fresh build reproduces the committed file byte for byte.
+- [ ] Each change is a fix module in `tools/fixes/` that matches entities by identifier and rect, not by ID.
+- [ ] The root `gameversion` is unchanged.
+- [ ] `python -I tools/check.py Gladius/Gladius.sub` prints `OK`.
+- [ ] The `python -I tools/changegraph.py` output was reviewed and lists only the planned changes.
+- [ ] The tests pass under pytest with `BAROTRAUMA_DIR` set, and ruff and mypy are clean.
+- [ ] Every check prints one `FAIL <reason>` line per failure and exits non-zero.

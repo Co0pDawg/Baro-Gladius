@@ -6,7 +6,8 @@
   removed if the author asks.
 - Every Barotrauma item, texture and sprite in the submarine and its preview image: FakeFish and Undertow Games.
 
-The MIT licence in this repo covers the scripts in `tools/` only, not the submarine or the game's art.
+The MIT licence in this repo covers the scripts in `tools/` and their tests in `tests/` only, not the submarine or
+the game's art.
 
 The [Barotrauma EULA](https://github.com/FakeFishGames/Barotrauma/blob/master/EULA.txt) allows non-commercial
 modifications that credit the owners and carry a prominent "modified" notice, shared with people who have licensed the

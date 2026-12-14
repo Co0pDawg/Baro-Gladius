@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import collections
+from collections.abc import Callable
+import contextlib
 import dataclasses
 import os
 from pathlib import Path
 import re
+from typing import Any
 from unittest import mock
 import xml.etree.ElementTree as ET
 
@@ -14,12 +17,12 @@ import pytest
 
 from tools import build, check, circuitbox, subfile
 from tools.fixes import circuit_boxes
-from tools.fixes.pipe_valves import solid_structures
+from tools.fixes.pipe_valves import _contained_ids, solid_structures
 from tools.xmltext import XmlEditError, find_one, iter_item_blocks
 
 Rect = tuple[int, int, int, int]
 
-# The build at commit 7f1f6ae (Fixes A-D) has this checkval.
+# The build without the circuit-box fix (Fixes A-D only) has this checkval.
 PRE_BOX_CHECKVAL = "58163684"
 
 BATTERIES = ("battery@-301,109", "battery@-301,45", "battery@-301,-19")
@@ -63,8 +66,8 @@ EXPECTED_BOXES: dict[str, dict[str, object]] = {
 
 
 @pytest.fixture(scope="module")
-def pre_xml(base_xml: str) -> str:
-    """Return the build without Fix E, which is the 7f1f6ae build."""
+def pre_xml(base_xml: str, game_dir: Path) -> str:
+    """Return the build without the circuit-box fix (Fix E)."""
     return build.build_xml(base_xml, skip=("circuit_boxes",))
 
 
@@ -264,8 +267,8 @@ def verify_fix_e(xml_text: str, pre_xml: str) -> None:
     assert stats["circuit_boxes"] == 2
 
 
-def test_pre_box_build_is_the_7f1f6ae_build(pre_xml: str) -> None:
-    """Skipping Fix E gives the previous build, the graph every test compares with."""
+def test_pre_box_build_is_the_build_without_fix_e(pre_xml: str) -> None:
+    """Skipping Fix E gives the pre-box build, the graph every test compares with."""
     assert ET.fromstring(pre_xml).get("checkval") == PRE_BOX_CHECKVAL
 
 
@@ -441,7 +444,7 @@ def test_mutant_e_part_left_loose_fails_verify(built_xml: str, pre_xml: str) -> 
         return re.sub(r'\r\n      <Component id="8" [^>]*/>', "", text)
 
     mutant = _edit_box(built_xml, "Ballast control", _unbox)
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match="flattened graph drifted"):
         verify_fix_e(mutant, pre_xml)
 
 
@@ -508,6 +511,7 @@ def test_mutant_e_unattached_box(built_xml: str, pre_xml: str) -> None:
         verify_fix_e(mutant, pre_xml)
 
 
+@pytest.mark.usefixtures("game_dir")
 @pytest.mark.parametrize("tag", ["CircuitBox", "ConnectionPanel"])
 def test_mutant_e_locked_box(built_xml: str, tag: str) -> None:
     """A box whose circuit or connection panel is locked fails the checker."""
@@ -516,6 +520,7 @@ def test_mutant_e_locked_box(built_xml: str, tag: str) -> None:
     assert any(f"<{tag}> is locked" in f for f in failures), failures
 
 
+@pytest.mark.usefixtures("game_dir")
 def test_mutant_e_flipped_backing_wire_indexes(built_xml: str) -> None:
     """A backing wire with From at end 1 and To at end 0 fails the checker."""
     blocks = iter_item_blocks(built_xml)
@@ -576,6 +581,7 @@ def test_checker_accepts_game_saved_box(prefabs: dict[str, dict[str, object]]) -
     assert [f for f in failures if "circuitbox" in f] == []
 
 
+@pytest.mark.usefixtures("game_dir")
 def test_stand_points_of_both_boxes(built_xml: str) -> None:
     """Both boxes are reached from the reactor room floor, near waypoint 454."""
     root = ET.fromstring(built_xml)
@@ -638,3 +644,220 @@ def test_reach_rule_on_synthetic_room(
     )
     assert (found is not None) is reachable
     assert (stand is not None) is reachable
+
+
+# --- Guards of the circuit-box fix, each on the real pre-box build ---
+
+_BATTERY_1 = ("battery", (-301, 109, 59, 79))
+_MEMORY_1 = ("memorycomponent", (-224, 103, 15, 12))
+_SUBTRACT_1 = ("subtractcomponent", (-207, 103, 15, 12))
+Setup = Callable[[str], tuple[dict[str, object], str]]
+
+
+def _specs(index: int, **changes: Any) -> tuple[circuit_boxes.BoxSpec, ...]:
+    """Return `BOX_SPECS` with one spec's fields replaced."""
+    specs = list(circuit_boxes.BOX_SPECS)
+    specs[index] = dataclasses.replace(specs[index], **changes)
+    return tuple(specs)
+
+
+def _edit_part(text: str, part: tuple[str, Rect], old: str, new: str) -> str:
+    """Replace `old`, which must occur once in the item `part`, with `new`."""
+    block = find_one(iter_item_blocks(text), identifier=part[0], rect=part[1])
+    assert block.text.count(old) == 1, (part, old)
+    return text[: block.start] + block.text.replace(old, new) + text[block.end :]
+
+
+def _drop_battery_charge_link(text: str) -> tuple[dict[str, object], str]:
+    """Remove the battery's end of its `charge_%` wire to the first subtract part."""
+    blocks = iter_item_blocks(text)
+    battery = find_one(blocks, identifier=_BATTERY_1[0], rect=_BATTERY_1[1])
+    subtract = find_one(blocks, identifier=_SUBTRACT_1[0], rect=_SUBTRACT_1[1])
+    (wid,) = [
+        w
+        for w, ends in circuit_boxes._wire_ends(blocks).items()
+        if {(e.item_id, e.pin) for e in ends}
+        == {(battery.item_id, "charge_%"), (subtract.item_id, "signal_in2")}
+    ]
+    link = re.search(rf'\r\n\s*<link w="{wid}" i="\d" />', battery.text)
+    assert link is not None
+    new = battery.text[: link.start()] + battery.text[link.end() :]
+    return {}, text[: battery.start] + new + text[battery.end :]
+
+
+def _contained_part(text: str) -> tuple[dict[str, object], str]:
+    """Add an item that sits in a container to the first box's parts."""
+    blocks = iter_item_blocks(text)
+    keys = collections.Counter((b.identifier, b.rect) for b in blocks)
+    contained = _contained_ids(blocks)
+    item = next(
+        b
+        for b in blocks
+        if b.item_id in contained and keys[(b.identifier, b.rect)] == 1
+    )
+    parts = (*circuit_boxes.BOX_SPECS[0].parts, (item.identifier, item.rect))
+    return {"BOX_SPECS": _specs(0, parts=parts)}, text
+
+
+_GUARDS: list[tuple[Setup, str]] = [
+    (
+        lambda text: ({"BOX_SPECS": _specs(0, hull=(-656, 136, 496, 241))}, text),
+        r"no Hull with rect \(-656, 136, 496, 241\)",
+    ),
+    (
+        lambda text: ({"COMP_CONTAINER_SLOTS": 5}, text),
+        "Container overflow: 6 slots > 5",
+    ),
+    (
+        lambda text: ({"GRID_DX": 0}, text),
+        "Box 'Battery charge rate' has stacked components",
+    ),
+    (_contained_part, r"Battery charge rate part #\d+ is already contained"),
+    (
+        _drop_battery_charge_link,
+        r"Battery charge rate: wire #\d+ does not have two ends",
+    ),
+    (
+        lambda text: (
+            {},
+            _edit_part(text, _SUBTRACT_1, 'name="signal_in2"', 'name="power_in"'),
+        ),
+        r"Battery charge rate: wire #\d+ carries power",
+    ),
+    (
+        lambda text: (
+            {},
+            _edit_part(
+                text,
+                _MEMORY_1,
+                '<output name="signal_out">\r\n        <link w="733" i="1" />'
+                "\r\n      </output>",
+                '<input name="signal_out">\r\n        <link w="733" i="1" />'
+                "\r\n      </input>",
+            ),
+        ),
+        "Battery charge rate: wire #733 is not output to input",
+    ),
+    (
+        lambda text: (
+            {
+                "BOX_SPECS": _specs(
+                    1, output_labels=circuit_boxes.BOX_SPECS[1].output_labels[:-1]
+                )
+            },
+            text,
+        ),
+        r"Ballast control: wire #\d+ leads to unlisted ductblock.set_state",
+    ),
+    (
+        lambda text: ({"MAX_BOX_PINS": 2}, text),
+        "Battery charge rate needs 3 inputs and 3 outputs > 2",
+    ),
+    (
+        lambda text: ({"MAX_OUTSIDE_WIRES_PER_PIN": 2}, text),
+        "Ballast control pin signal_out2 needs 3 wires > 2",
+    ),
+    (
+        lambda text: (
+            {"BOX_SPECS": (circuit_boxes.BOX_SPECS[0], circuit_boxes.BOX_SPECS[0])},
+            text,
+        ),
+        "Battery charge rate shares parts with another box",
+    ),
+    (
+        lambda text: (
+            {"BOX_SPECS": _specs(1, rect=circuit_boxes.BOX_SPECS[0].rect)},
+            text,
+        ),
+        "Box 'Ballast control' at .* violates 4 px clearance against "
+        r"circuitbox 'Battery charge rate'@\(-216, 44, 32, 32\)",
+    ),
+]
+
+
+@pytest.mark.parametrize(("setup", "message"), _GUARDS)
+def test_circuit_box_guard_raises(pre_xml: str, setup: Setup, message: str) -> None:
+    """Each guard of the fix refuses its broken spec or wiring with its message."""
+    patches, text = setup(pre_xml)
+    with contextlib.ExitStack() as stack:
+        for name, value in patches.items():
+            stack.enter_context(mock.patch.object(circuit_boxes, name, value))
+        with pytest.raises(XmlEditError, match=message):
+            circuit_boxes.fix(text)
+
+
+# --- Stand point edge cases, on synthetic rooms ---
+
+
+def _rooms_sub(hulls: list[Rect], waypoints: list[tuple[int, int]]) -> str:
+    """A sub with the given hulls and walking waypoints."""
+    return (
+        '<Submarine name="Test">'
+        + "".join(
+            f'<Hull ID="{n}" rect="{",".join(str(v) for v in hull)}" />'
+            for n, hull in enumerate(hulls, start=1)
+        )
+        + "".join(
+            f'<WayPoint ID="{100 + n}" x="{x}" y="{y}" spawn="Path" />'
+            for n, (x, y) in enumerate(waypoints)
+        )
+        + "</Submarine>"
+    )
+
+
+_ROOM: Rect = (0, 400, 400, 400)
+_WIDE_ROOM: Rect = (0, 400, 600, 400)
+_NEXT_ROOM: Rect = (400, 400, 400, 400)
+# Centre 200,212: stand points at y 112.5 reach it from x 191..209 only.
+_HIGH_BOX: Rect = (184, 228, 32, 32)
+_MID_BOX: Rect = (184, 188, 32, 32)
+# Centre -400,-187, 172.5 px above the ballast floor at -360.
+_BALLAST_BOX: Rect = (-416, -171, 32, 32)
+_BALLAST_LIKE: Rect = (-768, -104, 929, 256)
+_FLOOR_SOLID: Rect = (100, 40, 200, 80)
+# Centre 200,252: only in reach from the solid's top at y 40.
+_RAISED_BOX: Rect = (184, 268, 32, 32)
+
+
+@pytest.mark.parametrize(
+    ("box", "hulls", "solids", "waypoints", "stand_y"),
+    [
+        (_HIGH_BOX, [_WIDE_ROOM], [], [(508, 112)], 112.5),  # 299 px: in range
+        (_HIGH_BOX, [_WIDE_ROOM], [], [(510, 112)], None),  # 301 px: too far
+        (_MID_BOX, [_ROOM, _NEXT_ROOM], [], [(380, 100)], 112.5),  # same hull
+        (_MID_BOX, [_ROOM, _NEXT_ROOM], [], [(420, 100)], None),  # other hull only
+        (_MID_BOX, [_ROOM, (0, 800, 400, 400)], [], [(200, 410)], None),  # deck above
+        (
+            (184, 80, 32, 32),
+            [(0, 100, 400, 100)],
+            [],
+            [(200, 50)],
+            None,
+        ),  # hull too low
+        (_BALLAST_BOX, [_BALLAST_LIKE], [], [(-400, -300)], -247.5),
+        (_BALLAST_BOX, [circuit_boxes.BALLAST_HULL], [], [(-400, -300)], None),
+        (_RAISED_BOX, [_ROOM], [], [(200, 100)], None),  # floor at the hull bottom
+        (_RAISED_BOX, [_ROOM], [_FLOOR_SOLID], [(200, 100)], 152.5),  # raised floor
+    ],
+)
+def test_stand_point_edge_cases(
+    box: Rect,
+    hulls: list[Rect],
+    solids: list[Rect],
+    waypoints: list[tuple[int, int]],
+    stand_y: float | None,
+) -> None:
+    """Waypoint range, the waypoint's hull, the ballast skip and a raised floor."""
+    stand = circuit_boxes.find_stand_point(
+        box,
+        hulls,
+        solids,
+        [(100 + n, x, y) for n, (x, y) in enumerate(waypoints)],
+    )
+    found = reach_from(ET.fromstring(_rooms_sub(hulls, waypoints)), solids, box)
+    if stand_y is None:
+        assert stand is None
+        assert found is None
+    else:
+        assert stand is not None and stand.point[1] == stand_y
+        assert found is not None and found[0][1] == stand_y

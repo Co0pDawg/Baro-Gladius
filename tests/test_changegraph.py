@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from tools import changegraph
+import contextlib
+import io
+from pathlib import Path
+
+from tools import changegraph, subfile
 from tools.changegraph import AttrChange, ChangeGraph, CircuitBoxSummary
 
 _FIX_ATTR_CHANGES = (
@@ -100,3 +104,79 @@ def test_no_wire_or_connection_changes(base_xml: str, built_xml: str) -> None:
     assert actual.added_connections == ()
     assert actual.removed_connections == ()
     assert not any(item.split("@")[0].endswith("wire") for item in actual.added_items)
+
+
+def test_format_changegraph_renders_every_section() -> None:
+    """Each section prints its header, then one line per entry in a fixed form."""
+    graph = ChangeGraph(
+        root_attr_changes=(AttrChange("Submarine", "checkval", "1", "2"),),
+        added_items=("valve@0,0",),
+        removed_items=("pump@1,1",),
+        item_attr_changes=(AttrChange("pump@2,2", "linked", "", "5"),),
+        added_connections=(("a@0,0.signal_out", "b@0,0.signal_in"),),
+        removed_connections=(("c@0,0.power_out", "d@0,0.power_in"),),
+        added_links=(("pump@2,2", "valve@0,0"),),
+        removed_links=(("pump@1,1", "valve@0,0"),),
+        circuit_boxes=(
+            CircuitBoxSummary(
+                name="Box",
+                position="3,4",
+                parts=("addercomponent@5,6", "memorycomponent@7,8"),
+                inputs=(("signal_in1", "Speed"), ("signal_in2", "")),
+                outputs=(("signal_out1", "Out"),),
+            ),
+        ),
+    )
+    assert changegraph.format_changegraph(graph).split("\n") == [
+        "== Submarine attributes changed ==",
+        "  ~ Submarine.checkval: '1' -> '2'",
+        "== Items added ==",
+        "  + valve@0,0",
+        "== Items removed ==",
+        "  - pump@1,1",
+        "== Non-new item attributes changed ==",
+        "  ~ pump@2,2 linked: '' -> '5'",
+        "== Connections removed ==",
+        "  - c@0,0.power_out <-> d@0,0.power_in",
+        "== Connections added ==",
+        "  + a@0,0.signal_out <-> b@0,0.signal_in",
+        "== Linked entities removed ==",
+        "  - pump@1,1 -> valve@0,0",
+        "== Linked entities added ==",
+        "  + pump@2,2 -> valve@0,0",
+        "== Circuit boxes ==",
+        "  * Box @3,4 (2 parts)",
+        "    parts: addercomponent@5,6, memorycomponent@7,8",
+        "    inputs (2): signal_in1='Speed', signal_in2",
+        "    outputs (1): signal_out1='Out'",
+    ]
+
+
+def _run_main(args: list[str]) -> tuple[int, str, str]:
+    """Run `changegraph.main` and return `(code, stdout, stderr)`."""
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        code = changegraph.main(args)
+    return code, stdout.getvalue(), stderr.getvalue()
+
+
+def test_main_prints_the_base_to_build_graph(
+    base_xml: str, built_xml: str, tmp_path: Path
+) -> None:
+    """With no arguments, or the two subs as files, `main` prints the graph."""
+    expected = changegraph.format_changegraph(EXPECTED_CHANGEGRAPH) + "\n"
+    assert _run_main([]) == (0, expected, "")
+    before, after = tmp_path / "before.xml", tmp_path / "after.sub"
+    before.write_bytes(base_xml.encode("utf-8"))
+    subfile.write_sub(after, built_xml)
+    assert _run_main([str(before), str(after)]) == (0, expected, "")
+
+
+def test_main_fails_on_usage_and_unreadable_file(tmp_path: Path) -> None:
+    """`main` exits 1 on one argument or a missing file."""
+    usage = "FAIL usage: python -I tools/changegraph.py [<before> <after>]\n"
+    assert _run_main(["one"]) == (1, "", usage)
+    missing = tmp_path / "missing.sub"
+    code, out, err = _run_main([str(missing), str(missing)])
+    assert (code, out) == (1, "")
+    assert err.startswith(f"FAIL Failed to read {missing}: ")

@@ -3,7 +3,7 @@
 All changes to the Gladius are applied by script: `python -I tools/build.py` rebuilds `Gladius/Gladius.sub` from the
 unmodified copy in `base/Gladius 1.0.2.sub`.
 
-## Unreleased
+## 1.1.0 (unreleased, not yet tested in game)
 
 ### Fixed
 - **Exosuit mod requirement (`tools/fixes/mod_requirement.py`):** The engine room's exosuit locker comes from the

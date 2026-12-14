@@ -32,13 +32,20 @@ LEGACY_ITEM_PREFIX = "legacyitem_"
 # loaded prefab map. Empty today because legacy items resolve via `ItemPrefab.cs:1172-1190`.
 ALLOWED_UNKNOWN_WIRED_IDENTIFIERS: frozenset[str] = frozenset()
 # Items from Workshop mods (absent from the game's own prefabs), keyed by lowercase
-# identifier, with the content package that provides them. Such an item passes only
-# when its sub's `requiredcontentpackages` names that package; the game splits that
+# identifier, with the content package that provides them and their pins in the
+# prefab-map form `{pin_name: [kind, maxwires]}`. Such an item passes only when its
+# sub's `requiredcontentpackages` names that package; the game splits that
 # attribute on ',' and trims each name (`SubmarineInfo.cs:592`,
 # `XMLExtensions.cs:316-333`) and matches names case-insensitively
-# (`ContentPackage.cs:546-547`, `Identifier.cs:87-88`).
-MOD_ITEM_PACKAGES: dict[str, str] = {
-    "exodivingsuitlocker": "Exosuit Platform - H&H Updated",
+# (`ContentPackage.cs:546-547`, `Identifier.cs:87-88`). Its pins get the same
+# name, kind and wire-limit checks as a game item's.
+MOD_ITEM_PACKAGES: dict[str, tuple[str, dict[str, list[object]]]] = {
+    # Workshop item 3854510115, `items.xml`: `<input name="power_in">` with no
+    # `maxwires`, so the default of 5 applies (as `subnet.prefabs` reads it).
+    "exodivingsuitlocker": (
+        "Exosuit Platform - H&H Updated",
+        {"power_in": ["input", 5]},
+    ),
 }
 
 
@@ -173,8 +180,8 @@ def _item_panel_pins(elem: ET.Element) -> dict[str, str]:
     }
 
 
-def _link_index(elem: ET.Element, pin_name: str, wire_id: int) -> str | None:
-    """Return the `i` of the `<link w="wire_id">` on an item's named pin, if any."""
+def _find_link(elem: ET.Element, pin_name: str, wire_id: int) -> ET.Element | None:
+    """Return the `<link w="wire_id">` on an item's named pin, if any."""
     cp = elem.find("ConnectionPanel")
     if cp is None:
         return None
@@ -182,7 +189,7 @@ def _link_index(elem: ET.Element, pin_name: str, wire_id: int) -> str | None:
         if pin.tag in ("input", "output") and pin.get("name") == pin_name:
             for link in pin.findall("link"):
                 if link.get("w") == str(wire_id):
-                    return link.get("i")
+                    return link
     return None
 
 
@@ -456,8 +463,24 @@ def _check_circuit_boxes(
                         (from_item_id, bw.from_name, "0"),
                         (to_item_id, bw.to_name, "1"),
                     ):
-                        got_i = _link_index(by_id[str(end_id)], end_pin, bw.item_id)
-                        if got_i is not None and got_i != want_i:
+                        end_elem = by_id.get(str(end_id))
+                        if end_elem is None:
+                            failures.append(
+                                f"{box_label}: <Wire id={bw.wire_id!r}> backing wire "
+                                f"#{bw.item_id} ends on missing entity #{end_id}"
+                            )
+                            continue
+                        link = _find_link(end_elem, end_pin, bw.item_id)
+                        if link is None:
+                            continue
+                        got_i = link.get("i")
+                        if got_i is None:
+                            failures.append(
+                                f"{box_label}: <Wire id={bw.wire_id!r}> backing wire "
+                                f"#{bw.item_id} has a link with no i on "
+                                f"#{end_id}.{end_pin}, expected {want_i}"
+                            )
+                        elif got_i != want_i:
                             failures.append(
                                 f"{box_label}: <Wire id={bw.wire_id!r}> backing wire "
                                 f"#{bw.item_id} has i={got_i} on #{end_id}.{end_pin}, "
@@ -510,7 +533,8 @@ def check_xml(
     Returns:
         Tuple `(failures, stats)` where `failures` is a list of failure reasons
         and `stats` holds summary counts for the main sub, plus `linked_subs`
-        and the summed `linked_entities`, `linked_items` and `linked_wires`.
+        and the summed `linked_entities`, `linked_items`, `linked_wires`,
+        `linked_unknown_prefab_items` and `linked_mod_items`.
     """
     try:
         root = ET.fromstring(xml_text.lstrip("\ufeff"))
@@ -521,14 +545,15 @@ def check_xml(
     failures, stats = _check_tree(root, prefab_map)
     linked = [elem for elem in root if elem.tag == "LinkedSubmarine"]
     stats["linked_subs"] = len(linked)
-    stats["linked_entities"] = stats["linked_items"] = stats["linked_wires"] = 0
+    summed = ("entities", "items", "wires", "unknown_prefab_items", "mod_items")
+    for key in summed:
+        stats[f"linked_{key}"] = 0
     for sub_elem in linked:
         sub_failures, sub_stats = _check_tree(sub_elem, prefab_map)
         prefix = f"LinkedSubmarine {sub_elem.get('name')!r}: "
         failures.extend(prefix + reason for reason in sub_failures)
-        stats["linked_entities"] += sub_stats["entities"]
-        stats["linked_items"] += sub_stats["items"]
-        stats["linked_wires"] += sub_stats["wires"]
+        for key in summed:
+            stats[f"linked_{key}"] += sub_stats[key]
     return failures, stats
 
 
@@ -648,7 +673,7 @@ def _check_tree(
             pins = _resolve_prefab_pins(idf, prefab_map)
             cp = item.find("ConnectionPanel")
             if pins is None and idf.lower() in MOD_ITEM_PACKAGES:
-                package = MOD_ITEM_PACKAGES[idf.lower()]
+                package, pins = MOD_ITEM_PACKAGES[idf.lower()]
                 if package.lower() in sub_packages:
                     mod_items += 1
                 else:
@@ -656,7 +681,6 @@ def _check_tree(
                         f"mod item #{item.get('ID')} {idf} needs content package "
                         f"{package!r} in requiredcontentpackages"
                     )
-                continue
             if pins is None:
                 is_wired = cp is not None and any(
                     pin.tag in ("input", "output") and pin.findall("link") for pin in cp
@@ -825,7 +849,9 @@ def main(argv: list[str] | None = None) -> int:
         f"mod_items={stats['mod_items']}, circuit_boxes={stats['circuit_boxes']}; "
         f"linked_subs={stats['linked_subs']} "
         f"(entities={stats['linked_entities']}, items={stats['linked_items']}, "
-        f"wires={stats['linked_wires']}))"
+        f"wires={stats['linked_wires']}, "
+        f"unknown_skipped={stats['linked_unknown_prefab_items']}, "
+        f"mod_items={stats['linked_mod_items']}))"
     )
     return 0
 

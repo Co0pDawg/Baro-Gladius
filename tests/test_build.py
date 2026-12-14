@@ -44,6 +44,7 @@ def test_base_sub_is_unchanged() -> None:
     assert digest == BASE_SHA256
 
 
+@pytest.mark.usefixtures("game_dir")
 def test_committed_sub_matches_build(base_xml: str, built_xml: str) -> None:
     """The committed `.sub` equals a fresh build, as XML text and as gzip bytes."""
     rebuilt = build.build_xml(base_xml)
@@ -107,13 +108,14 @@ def test_existing_ids_kept_and_new_ids_allocated(base_xml: str, built_xml: str) 
     assert all(int(k) < 65000 for k in new)
 
 
+@pytest.mark.usefixtures("game_dir")
 def test_each_fix_rejects_a_second_run(base_xml: str) -> None:
     """Every fix raises `XmlEditError` when run again on its own output."""
     text = base_xml
     for name, fix_fn in ALL_FIXES:
         applied = fix_fn(text)
         assert applied != text, name
-        with pytest.raises(XmlEditError):
+        with pytest.raises(XmlEditError, match=r"expected '.*', found|already applied"):
             fix_fn(applied)
         text = applied
 
@@ -143,6 +145,37 @@ def test_build_main_failure_leaves_output_unchanged(tmp_path: Path) -> None:
     assert out.read_bytes() == b"sentinel"
 
 
+def test_build_main_writes_checked_sub(
+    tmp_path: Path, prefabs: dict[str, dict[str, object]]
+) -> None:
+    """`build.main` writes the committed sub's bytes to its output and prints OK."""
+    out = tmp_path / "Gladius.sub"
+    stdout = io.StringIO()
+    with (
+        mock.patch.object(build, "OUTPUT_SUB_PATH", out),
+        mock.patch.object(check, "load_prefabs", return_value=prefabs),
+        contextlib.redirect_stdout(stdout),
+    ):
+        assert build.main([]) == 0
+    assert (
+        out.read_bytes()
+        == build.REPO_ROOT.joinpath("Gladius", "Gladius.sub").read_bytes()
+    )
+    digest = hashlib.sha256(out.read_bytes()).hexdigest()
+    assert stdout.getvalue() == (
+        f"OK built {out} sha256={digest} items=667 wires=295 "
+        "unknown_skipped=0 mod_items=1\n"
+    )
+
+
+def test_build_main_rejects_arguments() -> None:
+    """`build.main` takes no arguments."""
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        assert build.main(["extra"]) == 1
+    assert stderr.getvalue() == "FAIL usage: python -I tools/build.py\n"
+
+
 def test_check_passes_on_built_sub(
     built_xml: str, prefabs: dict[str, dict[str, object]]
 ) -> None:
@@ -155,6 +188,8 @@ def test_check_passes_on_built_sub(
     assert stats["linked_subs"] == 1
     assert stats["linked_entities"] == 179
     assert stats["linked_items"] == 153
+    assert stats["linked_unknown_prefab_items"] == 0
+    assert stats["linked_mod_items"] == 0
 
 
 def test_filelist_metadata() -> None:

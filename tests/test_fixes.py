@@ -52,7 +52,9 @@ def verify_fix_a(xml_text: str, prefabs: dict[str, dict[str, object]]) -> None:
     """Assert the sub requires Vanilla and the exosuit package, and `check` accepts it."""
     root = ET.fromstring(xml_text.lstrip("﻿"))
     names = [n.strip() for n in (root.get("requiredcontentpackages") or "").split(",")]
-    assert names == ["Vanilla", "Exosuit Platform - H&H Updated"]
+    assert names == ["Vanilla", "Exosuit Platform - H&H Updated"], (
+        f"required packages {names}"
+    )
     locker = find_one(
         iter_item_blocks(xml_text),
         identifier="EXOdivingsuitlocker",
@@ -88,7 +90,7 @@ def test_mutant_a_without_fix_fails_check(
     for mutant in (skipped, only_vanilla):
         failures, _ = check.check_xml(mutant, prefabs=prefabs)
         assert any("mod item #1421 EXOdivingsuitlocker needs" in f for f in failures)
-        with pytest.raises(AssertionError):
+        with pytest.raises(AssertionError, match="required packages"):
             verify_fix_a(mutant, prefabs)
 
 
@@ -101,14 +103,20 @@ def verify_fix_b(xml_text: str) -> None:
     caps = find_items(blocks, identifier="supercapacitor", expected=3)
     assert {cap.rect for cap in caps} == set(gun_power.SUPERCAPACITOR_RECTS)
     for cap in caps:
-        assert _component_attr(cap, "PowerContainer", "RechargeSpeed") == "1000"
+        assert _component_attr(cap, "PowerContainer", "RechargeSpeed") == "1000", (
+            f"supercapacitor@{cap.rect} RechargeSpeed"
+        )
         assert _component_attr(cap, "PowerContainer", "MaxRechargeSpeed") == "1000"
     relay = find_one(blocks, identifier="relaycomponent", rect=gun_power.GUN_RELAY_RECT)
-    assert _component_attr(relay, "RelayComponent", "MaxPower") == "3100"
+    assert _component_attr(relay, "RelayComponent", "MaxPower") == "3100", (
+        f"relaycomponent@{relay.rect} MaxPower"
+    )
     batteries = find_items(blocks, identifier="battery", expected=3)
     assert {b.rect for b in batteries} == set(gun_power.BATTERY_RECTS)
     for battery in batteries:
-        assert _component_attr(battery, "PowerContainer", "MaxOutPut") == "2300"
+        assert _component_attr(battery, "PowerContainer", "MaxOutPut") == "2300", (
+            f"battery@{battery.rect} MaxOutPut"
+        )
         assert _component_attr(battery, "PowerContainer", "MaxRechargeSpeed") == "1300"
     reactor = find_one(blocks, identifier="reactor1")
     assert _component_attr(reactor, "Reactor", "MaxPowerOutput") == "4000"
@@ -189,7 +197,7 @@ def test_mutant_b_revert_one_value(
     mutant = _replace_block(
         built_xml, block, set_attr_in_tag(block.text, component, attr, old)
     )
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match=f"{identifier}@.* {attr}"):
         verify_fix_b(mutant)
 
 
@@ -203,7 +211,9 @@ def verify_fix_c(xml_text: str) -> None:
     )
     assert {d.rect for d in detectors} == set(door_sensors.DOOR_SENSOR_RECTS)
     for detector in detectors:
-        assert _component_attr(detector, "MotionSensor", "IgnoreDead") == "True"
+        assert _component_attr(detector, "MotionSensor", "IgnoreDead") == "True", (
+            f"motiondetector@{detector.rect} IgnoreDead"
+        )
 
 
 def test_fix_c_base_has_seven_unset(base_xml: str) -> None:
@@ -234,7 +244,9 @@ def test_mutant_c_revert_one_detector(built_xml: str) -> None:
         block,
         set_attr_in_tag(block.text, "MotionSensor", "IgnoreDead", "False"),
     )
-    with pytest.raises(AssertionError):
+    with pytest.raises(
+        AssertionError, match=r"motiondetector@\(-940, 120, 24, 24\) IgnoreDead"
+    ):
         verify_fix_c(mutant)
 
 
@@ -288,7 +300,7 @@ def verify_fix_d(
     assert not [b for b in blocks if b.identifier.startswith("pipeweakpoint")]
     assert valve.rect == valve_rect
     assert valve.elem.get("linked") == str(pump.item_id)
-    assert pump.elem.get("linked") == str(valve.item_id)
+    assert pump.elem.get("linked") == str(valve.item_id), "pump does not link the valve"
     for decorative in ((1142, -105, 200, 96), (1152, -105, 200, 96)):
         unwired = find_one(blocks, identifier="pump", rect=decorative)
         assert unwired.elem.get("linked") is None
@@ -351,6 +363,7 @@ def test_fix_d_template_matches_game_assembly() -> None:
     assert pipe_valves._VALVE_TEMPLATE_LF in text
 
 
+@pytest.mark.usefixtures("game_dir")
 def test_solid_structures_include_glass_shell_not_platforms(base_xml: str) -> None:
     """`solid_structures` keeps bodied walls and drops platforms and bodiless walls."""
     solids = {sid: ident for sid, ident, _ in pipe_valves.solid_structures(base_xml)}
@@ -372,7 +385,7 @@ def test_mutant_d_drop_pump_back_link(
     )
     failures, _ = check.check_xml(mutant, prefabs=prefabs)
     assert any("does not link back" in f for f in failures), failures
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match="pump does not link the valve"):
         verify_fix_d(mutant, prefabs)
 
 
@@ -398,6 +411,7 @@ def test_mutant_d_valve_in_wall_fails_verify(
         ("-768,-200,64,32", "overlaps solid structure ff_y_wall#1279"),  # in a wall
     ],
 )
+@pytest.mark.usefixtures("game_dir")
 def test_mutant_d_bad_placement_rejected(
     base_xml: str, valve_rect: str, message: str
 ) -> None:
@@ -412,3 +426,66 @@ def test_mutant_d_bad_placement_rejected(
 def test_built_file_round_trips() -> None:
     """Reading and rewriting the built `.sub` gives the same XML."""
     assert subfile.round_trip_check(build.OUTPUT_SUB_PATH)
+
+
+_STRUCTURE_SUB = (
+    '<Submarine name="Test">\n'
+    '  <Structure identifier="no_such_wall" ID="1" rect="0,0,16,16" />\n'
+    "</Submarine>"
+)
+# The real function: the test below patches `pipe_valves.solid_structures` for `fix`.
+_SOLID_STRUCTURES = pipe_valves.solid_structures
+
+
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (lambda _: pipe_valves._parse_rect("1,2,3"), "Malformed rect string '1,2,3'"),
+        (
+            lambda _: pipe_valves._append_item_linked('<Structure ID="1" />', 5),
+            "Opening <Item> tag not found",
+        ),
+        (
+            lambda _: pipe_valves._append_item_linked(
+                '<Item ID="1" rect="0,0,1,1" linked="4,5" />', 5
+            ),
+            "Item already links entity 5",
+        ),
+        (
+            lambda _: pipe_valves._append_item_linked('<Item ID="1" />', 5),
+            "Expected 1 rect attribute on <Item> when inserting linked, found 0",
+        ),
+        (
+            lambda _: _SOLID_STRUCTURES(_STRUCTURE_SUB),
+            "No structure prefab for 'no_such_wall'",
+        ),
+        (
+            pipe_valves.fix,
+            r"ballast valve: no Hull with rect \(-768, -104, 928, 255\)",
+        ),
+    ],
+)
+def test_pipe_valve_guards_raise(base_xml: str, call: object, message: str) -> None:
+    """Each raise in `pipe_valves` fires on its bad input with its message."""
+    label, pump, valve_rect, _ = pipe_valves.BALLAST_VALVE_SPECS[0]
+    spec = ((label, pump, valve_rect, (-768, -104, 928, 255)),)
+    assert callable(call)
+    with (
+        mock.patch.object(pipe_valves, "BALLAST_VALVE_SPECS", spec),
+        mock.patch.object(pipe_valves, "solid_structures", return_value=[]),
+        mock.patch.object(subnet, "structure_prefabs", return_value={}),
+    ):
+        with pytest.raises(XmlEditError, match=message):
+            call(base_xml)
+
+
+def test_structure_prefabs_need_the_game_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`structure_prefabs` fails when `BAROTRAUMA_DIR` is unset or not a folder."""
+    monkeypatch.delenv("BAROTRAUMA_DIR", raising=False)
+    with pytest.raises(RuntimeError, match=r"BAROTRAUMA_DIR is not set .*\(''\)"):
+        subnet.structure_prefabs()
+    monkeypatch.setenv("BAROTRAUMA_DIR", str(tmp_path / "missing"))
+    with pytest.raises(RuntimeError, match="BAROTRAUMA_DIR is not set .*missing"):
+        subnet.structure_prefabs()
