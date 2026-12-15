@@ -418,7 +418,7 @@ def format_nodes(nodes: Sequence[tuple[float, float]]) -> str:
     """Format wire coordinate pairs into Barotrauma's semicolon-separated `nodes`.
 
     Args:
-        nodes: Sequence of `(x, y)` points (2 to 4 points).
+        nodes: Sequence of `(x, y)` points (two or more).
 
     Returns:
         Semicolon-separated coordinate string.

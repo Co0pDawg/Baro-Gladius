@@ -39,5 +39,10 @@ unmodified copy in `base/Gladius 1.0.2.sub`.
     ballast water detector; outputs: the pump speed and the duct blocks. The reactor room is the nearest room to
     those parts with a spot a crew member can reach; the upper electrical deck has none clear of its junction boxes.
   - Both boxes open from the reactor room floor beside the walkway, well inside the game's 120 px reach.
+- **Wire channels (`tools/fixes/wire_channels.py`):** 19 wires that cut across rooms in long diagonal lines now
+  follow the sub's existing wire channels in right angles. Seven are the ballast box's outside wires, left diagonal by
+  the circuit-box change; the other 12 were diagonal in the original: the two emergency-light wires and the ten
+  wires from the door water detectors, which now drop straight down from their door's OR gate and then run across.
+  Each wire keeps its ID, colour and both end points; only its path changes, and no connection changes.
 - Added the build, checker, change-graph and test scripts under `tools/` and `tests/`. The checker also checks the
   docked Sentry Drone, which the build leaves byte for byte as it was.

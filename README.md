@@ -29,6 +29,8 @@ See [CHANGELOG.md](CHANGELOG.md) for the details:
   the pump.
 - **Circuit boxes:** The battery charge-rate logic and the ballast control logic now sit in two unlocked, labelled
   circuit boxes in the reactor room, beside the batteries and within reach from the floor, wired exactly as before.
+- **Wire channels:** 19 wires that cut diagonally across rooms now follow the sub's wire channels in right angles,
+  with no connection changes.
 
 ## Tools
 

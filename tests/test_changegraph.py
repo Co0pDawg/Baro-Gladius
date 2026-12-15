@@ -1,4 +1,4 @@
-"""The exact change graph from the base sub to the build: Fixes A-E and nothing else."""
+"""The exact change graph from the base sub to the build: Fixes A-F and nothing else."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ _FIX_ATTR_CHANGES = (
 
 EXPECTED_CHANGEGRAPH = ChangeGraph(
     root_attr_changes=(
-        AttrChange("Submarine", "checkval", "321882213", "1422841194"),
+        AttrChange("Submarine", "checkval", "321882213", "1268491606"),
         AttrChange(
             "Submarine",
             "requiredcontentpackages",

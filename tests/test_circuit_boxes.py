@@ -67,8 +67,14 @@ EXPECTED_BOXES: dict[str, dict[str, object]] = {
 
 @pytest.fixture(scope="module")
 def pre_xml(base_xml: str, game_dir: Path) -> str:
-    """Return the build without the circuit-box fix (Fix E)."""
-    return build.build_xml(base_xml, skip=("circuit_boxes",))
+    """Return the build without the circuit-box fix (Fix E) or Fix F after it."""
+    return build.build_xml(base_xml, skip=("circuit_boxes", "wire_channels"))
+
+
+@pytest.fixture(scope="module")
+def box_xml(base_xml: str, game_dir: Path) -> str:
+    """Return the build up to Fix E, before Fix F reroutes wire paths."""
+    return build.build_xml(base_xml, skip=("wire_channels",))
 
 
 def _rect(raw: str | None) -> Rect:
@@ -304,15 +310,15 @@ def _nodes(elem: ET.Element) -> list[str]:
     return [f"{raw[n]};{raw[n + 1]}" for n in range(0, len(raw) - 1, 2)]
 
 
-def test_fix_e_wire_ends_and_indexes(built_xml: str, pre_xml: str) -> None:
+def test_fix_e_wire_ends_and_indexes(box_xml: str, pre_xml: str) -> None:
     """Outside wires keep the part's `i` and route; backing wires are From 0, To 1.
 
     A link's `i` is the wire end the pin holds (`Connection.cs:431-437`), and
     node 0 sits at connection 0 (`Wire.cs:722-752`).
     """
     pre_items = _items(ET.fromstring(pre_xml))
-    items = _items(ET.fromstring(built_xml))
-    boxes = circuitbox.parse_circuit_boxes(ET.fromstring(built_xml))
+    items = _items(ET.fromstring(box_xml))
+    boxes = circuitbox.parse_circuit_boxes(ET.fromstring(box_xml))
     moved = {cid for box in boxes for cid in box.contained_comp_ids}
     part_i = {
         link.get("w"): link.get("i")

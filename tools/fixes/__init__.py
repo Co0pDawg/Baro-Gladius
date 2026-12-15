@@ -8,6 +8,7 @@ from tools.fixes import (
     gun_power,
     mod_requirement,
     pipe_valves,
+    wire_channels,
 )
 
 ALL_FIXES = (
@@ -16,6 +17,7 @@ ALL_FIXES = (
     ("door_sensors", door_sensors.fix),
     ("pipe_valves", pipe_valves.fix),
     ("circuit_boxes", circuit_boxes.fix),
+    ("wire_channels", wire_channels.fix),
 )
 
 __all__ = [
@@ -25,4 +27,5 @@ __all__ = [
     "gun_power",
     "mod_requirement",
     "pipe_valves",
+    "wire_channels",
 ]
